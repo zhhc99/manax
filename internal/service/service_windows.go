@@ -84,6 +84,12 @@ func InstallSystem(self, resources string) error {
 			}
 		}
 	}
+	if err := s.SetRecoveryActions([]mgr.RecoveryAction{{Type: mgr.ServiceRestart, Delay: 10 * time.Second}}, 86400); err != nil {
+		return err
+	}
+	if err := s.SetRecoveryActionsOnNonCrashFailures(true); err != nil {
+		return err
+	}
 	return s.Start()
 }
 
