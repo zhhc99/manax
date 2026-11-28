@@ -218,7 +218,7 @@ func UninstallSystem() error {
 // elevation. The settings also override the schtasks defaults that would skip
 // the task on battery power and kill it after 72 hours.
 const loginTaskXML = `<?xml version="1.0" encoding="UTF-16"?>
-<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+<Task version="1.6" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <Triggers>
     <LogonTrigger>
       <Enabled>true</Enabled>
@@ -243,6 +243,7 @@ const loginTaskXML = `<?xml version="1.0" encoding="UTF-16"?>
     <Exec>
       <Command>%[2]s</Command>
       <Arguments>reload</Arguments>
+      <HideAppWindow>true</HideAppWindow>
     </Exec>
   </Actions>
 </Task>
