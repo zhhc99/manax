@@ -64,7 +64,10 @@ func (c *Client) do(method, path string, body any, out any) error {
 		return err
 	}
 	defer resp.Body.Close()
-	data, _ := io.ReadAll(resp.Body)
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return err
+	}
 	if resp.StatusCode >= 400 {
 		var e struct {
 			Message string `json:"message"`
@@ -75,7 +78,7 @@ func (c *Client) do(method, path string, body any, out any) error {
 		}
 		return fmt.Errorf("http %d", resp.StatusCode)
 	}
-	if out != nil && len(data) > 0 {
+	if out != nil {
 		return json.Unmarshal(data, out)
 	}
 	return nil
@@ -129,12 +132,15 @@ func (c *Client) Delay(name string, timeoutMS int, testURL string) (int, error) 
 			"/healthcheck?" + q.Encode()
 	}
 	var out struct {
-		Delay int `json:"delay"`
+		Delay *int `json:"delay"`
 	}
 	if err := c.do(http.MethodGet, path, nil, &out); err != nil {
 		return 0, err
 	}
-	return out.Delay, nil
+	if out.Delay == nil || *out.Delay < 0 {
+		return 0, fmt.Errorf("invalid delay response")
+	}
+	return *out.Delay, nil
 }
 
 // providerOf returns the provider that owns a proxy, loading and caching the

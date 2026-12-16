@@ -53,9 +53,6 @@ func runInstall(args []string) error {
 	var bundle string
 	var cleanup func()
 	if config.IsElevated() {
-		// Running as root by hand (sudo or a root shell). Warn before doing
-		// anything, because this installs for root, not for this user.
-		fmt.Fprintln(os.Stderr, locale.T("msg.root_warning"))
 		if !confirmRoot() {
 			fmt.Fprintln(os.Stderr, locale.T("msg.aborted"))
 			return ErrSilent
@@ -234,10 +231,11 @@ func readLine(r *bufio.Reader) string {
 
 // confirmRoot asks for an explicit y/N confirmation. The default is N.
 func confirmRoot() bool {
+	fmt.Fprintln(os.Stderr, paintFor(os.Stderr, locale.T("msg.root_warning"), colorAlert))
 	if !isTerminal(os.Stdin) {
 		return false
 	}
-	fmt.Fprint(os.Stderr, locale.T("msg.root_confirm"))
+	fmt.Fprint(os.Stderr, paintFor(os.Stderr, locale.T("msg.root_confirm"), colorWarning))
 	r := bufio.NewReader(os.Stdin)
 	// Only the exact lowercase "y" is accepted.
 	return readLine(r) == "y"

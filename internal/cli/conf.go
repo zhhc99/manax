@@ -15,33 +15,44 @@ import (
 
 func runConf(args []string) error {
 	if len(args) == 0 {
-		fmt.Println(subcommandHelp("conf"))
-		return nil
+		return runConfList()
 	}
 	sub, rest := args[0], args[1:]
 	switch sub {
 	case "add":
-		return runConfAdd(rest)
-	case "list":
-		return runConfList(rest)
-	case "use":
-		return runConfUse(rest)
+		if len(rest) == 2 {
+			return runConfAdd(rest)
+		}
 	case "update":
-		return runConfUpdate(rest)
+		if len(rest) <= 1 {
+			return runConfUpdate(rest)
+		}
 	case "rm":
-		return runConfRm(rest)
+		if len(rest) == 1 {
+			return runConfRm(rest)
+		}
 	default:
-		fmt.Fprintf(os.Stderr, locale.T("err.unknown_subcmd")+"\n", sub, "conf", "conf")
-		return ErrSilent
+		if len(rest) == 0 {
+			if err := validateName(sub); err != nil && sub != config.DirectConfigName {
+				return err
+			}
+			if err := applyConfig(sub); err != nil {
+				return err
+			}
+			fmt.Println(locale.T("msg.config_using", sub))
+			return nil
+		}
 	}
+	return fmt.Errorf("%s", subcommandHelp("conf"))
 }
 
 func runConfAdd(args []string) error {
-	if len(args) < 2 {
-		return fmt.Errorf(locale.T("err.missing_arg"), "conf add <name> <url-or-file>")
-	}
 	name, location := args[0], args[1]
 	if err := validateName(name); err != nil {
+		return err
+	}
+	st, err := config.LoadState()
+	if err != nil {
 		return err
 	}
 	isURL := strings.HasPrefix(location, "http://") || strings.HasPrefix(location, "https://")
@@ -68,8 +79,9 @@ func runConfAdd(args []string) error {
 		location = abs
 	}
 
-	st, _ := config.LoadState()
-	st.Configs[name] = config.Source{Location: location, URL: isURL, Updated: config.NowStamp()}
+	src := st.Configs[name]
+	src.Location, src.URL, src.Updated = location, isURL, config.NowStamp()
+	st.Configs[name] = src
 	if err := st.Save(); err != nil {
 		return err
 	}
@@ -77,8 +89,11 @@ func runConfAdd(args []string) error {
 	return nil
 }
 
-func runConfList(_ []string) error {
-	st, _ := config.LoadState()
+func runConfList() error {
+	st, err := config.LoadState()
+	if err != nil {
+		return err
+	}
 	names := map[string]bool{config.DirectConfigName: true}
 	for name := range st.Configs {
 		names[name] = true
@@ -91,10 +106,6 @@ func runConfList(_ []string) error {
 				}
 			}
 		}
-	}
-	if len(names) == 0 {
-		fmt.Println(locale.T("msg.no_configs"))
-		return nil
 	}
 	sorted := make([]string, 0, len(names))
 	for name := range names {
@@ -109,26 +120,24 @@ func runConfList(_ []string) error {
 		src := st.Configs[name]
 		if name == config.DirectConfigName {
 			src.Location = locale.T("msg.direct_config_source")
+		} else if src.URL {
+			src.Location = "******"
 		}
 		fmt.Printf("%s %-16s %s\n", marker, name, src.Location)
 	}
-	return nil
-}
-
-func runConfUse(args []string) error {
-	if len(args) < 1 {
-		return fmt.Errorf(locale.T("err.missing_arg"), "conf use <name>")
-	}
-	name := args[0]
-	if err := applyConfig(name); err != nil {
+	path, err := config.StatePath()
+	if err != nil {
 		return err
 	}
-	fmt.Printf(locale.T("msg.config_using")+"\n", name)
+	fmt.Println(locale.T("msg.config_path", path))
 	return nil
 }
 
 func runConfUpdate(args []string) error {
-	st, _ := config.LoadState()
+	st, err := config.LoadState()
+	if err != nil {
+		return err
+	}
 	var names []string
 	if len(args) > 0 {
 		name := args[0]
@@ -184,17 +193,21 @@ func runConfUpdate(args []string) error {
 }
 
 func runConfRm(args []string) error {
-	if len(args) < 1 {
-		return fmt.Errorf(locale.T("err.missing_arg"), "conf rm <name>")
-	}
 	name := args[0]
-	if name == config.DirectConfigName {
-		return fmt.Errorf(locale.T("err.invalid_arg"), name)
+	if err := validateName(name); err != nil {
+		return err
 	}
-	st, _ := config.LoadState()
+	st, err := config.LoadState()
+	if err != nil {
+		return err
+	}
 	delete(st.Configs, name)
-	if path, err := config.ConfigFile(name); err == nil {
-		_ = os.Remove(path)
+	path, err := config.ConfigFile(name)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return err
 	}
 	wasActive := st.Active == name
 	if wasActive {
@@ -211,6 +224,10 @@ func runConfRm(args []string) error {
 }
 
 func validateName(name string) error {
+	switch name {
+	case "add", "update", "rm", "help":
+		return fmt.Errorf(locale.T("err.reserved_config"), name)
+	}
 	if name == "" || strings.EqualFold(name, config.DirectConfigName) || strings.ContainsAny(name, `/\`) || strings.HasPrefix(name, ".") {
 		return fmt.Errorf(locale.T("err.invalid_arg"), name)
 	}

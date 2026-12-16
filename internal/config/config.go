@@ -7,11 +7,19 @@ import (
 	"time"
 )
 
+// Selection defaults to the kernel's existing choice until the user picks a node.
+type Selection struct {
+	Node   string `json:"node,omitempty"`
+	Auto   bool   `json:"auto,omitempty"`
+	Region string `json:"region,omitempty"`
+}
+
 // Source records where a named config came from.
 type Source struct {
-	Location string `json:"location"`
-	URL      bool   `json:"url"`
-	Updated  string `json:"updated,omitempty"`
+	Selection Selection `json:"selection,omitzero"`
+	Location  string    `json:"location"`
+	URL       bool      `json:"url"`
+	Updated   string    `json:"updated,omitempty"`
 }
 
 // State is the per-user preference and config index.

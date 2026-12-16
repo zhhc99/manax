@@ -4,12 +4,12 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/zhhc99/manax/internal/config"
 	"github.com/zhhc99/manax/internal/core"
 	"github.com/zhhc99/manax/internal/ipc"
 	"github.com/zhhc99/manax/internal/locale"
@@ -24,91 +24,120 @@ const (
 )
 
 func runNode(args []string) error {
-	if len(args) == 0 {
-		fmt.Println(subcommandHelp("node"))
-		return nil
-	}
-	switch args[0] {
-	case "list":
-		return runNodeList(args[1:])
-	case "test":
-		return runNodeTest(args[1:])
-	case "use":
-		return runNodeUse(args[1:])
-	default:
-		fmt.Fprintf(os.Stderr, locale.T("err.unknown_subcmd")+"\n", args[0], "node", "node")
-		return ErrSilent
-	}
-}
-
-// runNodeList prints the nodes using the daemon's last measured latencies,
-// testing once if nothing has been measured yet.
-func runNodeList(_ []string) error {
-	nodes, delays, err := resolveNodes()
-	if err != nil {
-		return err
-	}
-	if !anyKnown(nodes, delays) {
-		delays = testNodes(nodes)
-	}
-	printNodes(nodes, delays)
-	return nil
-}
-
-func anyKnown(nodes []string, delays map[string]int) bool {
-	for _, n := range nodes {
-		if _, ok := delays[n]; ok {
-			return true
+	var choice config.Selection
+	var index int
+	if len(args) > 0 {
+		if args[0] == "auto" && len(args) <= 2 {
+			choice.Auto = true
+			if len(args) == 2 {
+				code := strings.ToUpper(args[1])
+				if len(code) != 2 || strings.Trim(code, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") != "" {
+					return fmt.Errorf(locale.T("err.invalid_arg"), args[1])
+				}
+				choice.Region = code
+			}
+		} else {
+			n, err := strconv.Atoi(args[0])
+			if err != nil || len(args) != 1 {
+				return fmt.Errorf("%s", subcommandHelp("node"))
+			}
+			index = n
 		}
 	}
-	return false
-}
-
-// runNodeTest measures every node in parallel, then prints the list.
-func runNodeTest(_ []string) error {
-	nodes, _, err := resolveNodes()
+	resp, err := ipc.PostNodes()
 	if err != nil {
 		return err
 	}
-	printNodes(nodes, testNodes(nodes))
-	return nil
-}
-
-// testAll measures the current nodes without printing the list.
-func testAll() error {
-	nodes, _, err := resolveNodes()
+	if resp.Err != "" {
+		return fmt.Errorf(locale.T("err.daemon"), resp.Err)
+	}
+	nodes := core.Candidates(resp.Nodes, choice.Region)
+	if len(nodes) == 0 {
+		if choice.Region != "" {
+			return fmt.Errorf(locale.T("err.no_region"), choice.Region)
+		}
+		return fmt.Errorf("%s", locale.T("err.no_nodes"))
+	}
+	switch {
+	case len(args) == 0:
+		printNodes(nodes, refreshDelays(nodes, resp.Delays), resp.Current)
+		return nil
+	case choice.Auto:
+		choice.Node = fastest(nodes, testNodes(nodes))
+		if choice.Node == "" {
+			return fmt.Errorf("%s", locale.T("err.no_nodes"))
+		}
+	default:
+		if index < 1 || index > len(nodes) {
+			return fmt.Errorf(locale.T("err.node_index"), index)
+		}
+		choice.Node = nodes[index-1]
+	}
+	st, err := config.LoadState()
 	if err != nil {
 		return err
 	}
-	testNodes(nodes)
-	return nil
-}
-
-func runNodeUse(args []string) error {
-	if len(args) < 1 {
-		return fmt.Errorf(locale.T("err.missing_arg"), "node use <node>")
-	}
-	n, err := strconv.Atoi(args[0])
-	if err != nil {
-		return fmt.Errorf(locale.T("err.invalid_arg"), args[0])
-	}
-	nodes, _, err := resolveNodes()
-	if err != nil {
-		return err
-	}
-	if n < 1 || n > len(nodes) {
-		return fmt.Errorf(locale.T("err.node_index"), n)
-	}
-	node := nodes[n-1]
-	sel, err := ipc.PostSelect(ipc.SelectRequest{Node: node})
+	sel, err := ipc.PostSelect(ipc.SelectRequest{Selection: choice, Revision: resp.Revision})
 	if err != nil {
 		return err
 	}
 	if sel.Err != "" {
 		return fmt.Errorf(locale.T("err.daemon"), sel.Err)
 	}
-	fmt.Printf(locale.T("msg.node_selected")+"\n", node)
+	src := st.Configs[resp.ConfigName]
+	src.Selection = choice
+	st.Configs[resp.ConfigName] = src
+	if err := st.Save(); err != nil {
+		return err
+	}
+	if choice.Auto {
+		fmt.Println(locale.T("msg.auto", autoLabel(choice), len(nodes)))
+	}
+	fmt.Println(locale.T("msg.node_selected", choice.Node))
 	return nil
+}
+
+func fastest(nodes []string, delays map[string]int) string {
+	var best string
+	for _, name := range nodes {
+		if ms, ok := delays[name]; ok && ms >= 0 && (best == "" || ms < delays[best]) {
+			best = name
+		}
+	}
+	return best
+}
+
+func refreshDelays(nodes []string, delays map[string]int) map[string]int {
+	if len(delays) == 0 {
+		return testNodes(nodes)
+	}
+	var missing []string
+	for _, name := range nodes {
+		if _, ok := delays[name]; !ok {
+			missing = append(missing, name)
+		}
+	}
+	if len(missing) > 0 {
+		for name, ms := range testNodes(missing) {
+			delays[name] = ms
+		}
+	}
+	return delays
+}
+
+func autoLabel(s config.Selection) string {
+	if s.Region != "" {
+		return "[Auto · " + s.Region + "]"
+	}
+	return "[Auto]"
+}
+
+func regionLabel(name string) string {
+	code := core.Region(name)
+	if code == "" {
+		return "[--]"
+	}
+	return "[" + code + "]"
 }
 
 // testNodes tests all nodes in parallel and returns name -> latency. A single
@@ -189,7 +218,7 @@ func footer(spinner string, done, total int) {
 	fmt.Fprintf(os.Stderr, "\r\x1b[2K%s %s %d/%d", spinner, locale.T("msg.node_testing"), done, total)
 }
 
-func printNodes(nodes []string, delays map[string]int) {
+func printNodes(nodes []string, delays map[string]int, current string) {
 	nums := len(strconv.Itoa(len(nodes)))
 	nameW := 0
 	for _, n := range nodes {
@@ -197,43 +226,13 @@ func printNodes(nodes []string, delays map[string]int) {
 			nameW = w
 		}
 	}
-	unknown := 0
 	for i, name := range nodes {
-		result, ok := delays[name]
-		if !ok {
-			unknown++
-			fmt.Printf("%0*d. %s%s  %s\n", nums, i+1, name, strings.Repeat(" ", nameW-cellWidth(name)), locale.T("msg.node_unknown"))
-			continue
+		marker := " "
+		if name == current {
+			marker = "*"
 		}
-		fmt.Printf("%0*d. %s%s  %s\n", nums, i+1, name, strings.Repeat(" ", nameW-cellWidth(name)), formatResult(result))
+		fmt.Printf("%s %0*d. %s %s%s  %s\n", marker, nums, i+1, regionLabel(name), name, strings.Repeat(" ", nameW-cellWidth(name)), formatResult(delays[name]))
 	}
-	if unknown > 0 && isTerminal(os.Stderr) {
-		fmt.Fprintf(os.Stderr, "%s\n", locale.T("msg.node_hint"))
-	}
-}
-
-// resolveNodes returns all actual nodes, deduplicated and sorted.
-func resolveNodes() ([]string, map[string]int, error) {
-	resp, err := ipc.PostNodes()
-	if err != nil {
-		return nil, nil, err
-	}
-	if resp.Err != "" {
-		return nil, nil, fmt.Errorf(locale.T("err.daemon"), resp.Err)
-	}
-	seen := map[string]bool{}
-	var nodes []string
-	for _, node := range resp.Nodes {
-		if !core.IsBuiltin(node) && !seen[node] {
-			seen[node] = true
-			nodes = append(nodes, node)
-		}
-	}
-	if len(nodes) == 0 {
-		return nil, nil, fmt.Errorf("%s", locale.T("err.no_nodes"))
-	}
-	sort.Strings(nodes)
-	return nodes, resp.Delays, nil
 }
 
 func formatResult(v int) string {

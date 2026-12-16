@@ -12,7 +12,7 @@ import (
 )
 
 // Version is set via -ldflags at build time.
-var Version = "dev"
+var Version = "0.2.0"
 
 // ErrSilent signals that a user-facing error was already printed.
 var ErrSilent = errors.New("silent exit")
@@ -20,15 +20,16 @@ var ErrSilent = errors.New("silent exit")
 // Run dispatches a manax command.
 func Run(args []string) error {
 	if len(args) == 0 {
-		fmt.Println(locale.T("help.root"))
-		return nil
+		return runStatus(nil)
 	}
 
 	cmd, rest := args[0], args[1:]
 
+	if len(rest) > 0 && rest[len(rest)-1] == "help" {
+		fmt.Println(subcommandHelp(cmd))
+		return nil
+	}
 	switch cmd {
-	case "status":
-		return runStatus(rest)
 	case "reload":
 		return runReload(rest)
 	case "stop":
@@ -51,10 +52,9 @@ func Run(args []string) error {
 		return runVersion()
 	case "help", "--help", "-h":
 		if len(rest) > 0 {
-			fmt.Println(helpFor(rest[0]))
-		} else {
-			fmt.Println(locale.T("help.root"))
+			return fmt.Errorf(locale.T("err.invalid_arg"), rest[0])
 		}
+		fmt.Println(locale.T("help.root"))
 		return nil
 	case "daemon":
 		return daemon.Run()
@@ -64,46 +64,22 @@ func Run(args []string) error {
 	}
 }
 
-func helpFor(cmd string) string {
-	switch cmd {
-	case "status", "reload", "stop", "mode", "system", "tun", "conf", "node", "version":
-		return subcommandHelp(cmd)
-	}
-	key := "help." + cmd
-	s := locale.T(key)
-	if s == key {
-		return fmt.Sprintf(locale.T("err.unknown_cmd"), cmd)
-	}
-	return s
-}
-
 func subcommandHelp(cmd string) string {
-	section := map[string][2]string{
-		"status":  {"status ", "status "},
-		"reload":  {"reload ", "reload "},
-		"stop":    {"stop ", "stop "},
-		"mode":    {"mode <direct|rule|global>", "mode <direct|rule|global>"},
-		"system":  {"system <on|off>", "system <on|off>"},
-		"tun":     {"tun <on|off>", "tun <on|off>"},
-		"conf":    {"conf add ", "conf rm "},
-		"node":    {"node list", "node use "},
-		"version": {"version ", "version "},
+	key := "help." + cmd
+	help := locale.T(key)
+	if help == key {
+		return locale.T("err.unknown_cmd", cmd)
 	}
-	bounds := section[cmd]
-	first, last := bounds[0], bounds[1]
-	lines := strings.Split(locale.T("help.root"), "\n")
-	start, end := -1, -1
-	for i, line := range lines {
-		line = strings.TrimSpace(line)
-		if start < 0 && strings.HasPrefix(line, first) {
-			start = i
-		}
-		if start >= 0 && strings.HasPrefix(line, last) {
-			end = i
-			break
+	var lines []string
+	for _, line := range strings.Split(locale.T("help.root"), "\n") {
+		if strings.HasPrefix(line, "   "+cmd+" ") {
+			lines = append(lines, line)
 		}
 	}
-	return locale.T("help."+cmd) + "\n\n" + strings.Join(lines[start:end+1], "\n")
+	if len(lines) == 0 {
+		return help
+	}
+	return help + "\n\n" + strings.Join(lines, "\n")
 }
 
 // printStatus prints aligned label/value rows.

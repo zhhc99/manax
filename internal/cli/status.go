@@ -42,7 +42,9 @@ func runStatus(_ []string) error {
 	}
 
 	if resp.Node != "" && !core.IsBuiltin(resp.Node) && time.Since(resp.DelayUpdated) >= time.Minute {
+		stop := startSpinner(locale.T("msg.node_testing"))
 		delay, err := ipc.PostDelay(ctx, ipc.DelayRequest{Name: resp.Node})
+		stop()
 		resp.DelayKnown = true
 		resp.DelayOK = err == nil && delay.Err == ""
 		resp.DelayMS = delay.Delay
@@ -77,7 +79,20 @@ func runStatus(_ []string) error {
 		[2]string{locale.T("label.tun"), tunOn},
 	)
 	if resp.Node != "" {
-		rows = append(rows, [2]string{locale.T("label.node"), formatNode(resp.Node, resp.DelayKnown, resp.DelayMS, resp.DelayOK)})
+		node := formatNode(resp.Node, resp.DelayKnown, resp.DelayMS, resp.DelayOK)
+		if !core.IsBuiltin(resp.Node) && (resp.Selection.Region == "" || resp.Selection.Region != core.Region(resp.Node)) {
+			node = regionLabel(resp.Node) + " " + node
+		}
+		if resp.Node == "REJECT" && resp.Selection.Node != "" {
+			node = paint(locale.T("msg.selection_missing", resp.Selection.Node), colorWarning)
+		}
+		if resp.Selection.Auto {
+			if resp.Node == "REJECT" {
+				node = paint(locale.T("msg.region_empty"), colorWarning)
+			}
+			node = autoLabel(resp.Selection) + " " + node
+		}
+		rows = append(rows, [2]string{locale.T("label.node"), node})
 	}
 	printStatus(rows)
 	return nil

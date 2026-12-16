@@ -20,6 +20,7 @@ type Kernel struct {
 
 	mu       sync.Mutex
 	cmd      *exec.Cmd
+	exited   chan struct{}
 	logFile  *os.File
 	gen      int
 	cfgPath  string
@@ -91,7 +92,7 @@ func (k *Kernel) killLocked() {
 	cmd := k.cmd
 	k.cmd = nil
 	_ = cmd.Process.Kill()
-	_ = cmd.Wait()
+	<-k.exited // Only watch calls Wait.
 }
 
 func (k *Kernel) startLocked() error {
@@ -108,12 +109,14 @@ func (k *Kernel) startLocked() error {
 	k.gen++
 	gen := k.gen
 	k.cmd = cmd
-	go k.watch(cmd, gen)
+	k.exited = make(chan struct{})
+	go k.watch(cmd, gen, k.exited)
 	return nil
 }
 
-func (k *Kernel) watch(cmd *exec.Cmd, gen int) {
+func (k *Kernel) watch(cmd *exec.Cmd, gen int, exited chan struct{}) {
 	_ = cmd.Wait()
+	close(exited)
 	k.mu.Lock()
 	if k.gen != gen {
 		k.mu.Unlock()

@@ -19,6 +19,10 @@ func runMode(args []string) error {
 	default:
 		return fmt.Errorf(locale.T("err.invalid_mode"), mode)
 	}
+	st, err := config.LoadState()
+	if err != nil {
+		return err
+	}
 	resp, err := ipc.PostMode(ipc.ModeRequest{Mode: mode})
 	if err != nil {
 		return err
@@ -26,7 +30,6 @@ func runMode(args []string) error {
 	if resp.Err != "" {
 		return fmt.Errorf(locale.T("err.daemon"), resp.Err)
 	}
-	st, _ := config.LoadState()
 	st.Mode = mode
 	if err := st.Save(); err != nil {
 		return err
@@ -40,6 +43,10 @@ func runSystem(args []string) error {
 	if err != nil {
 		return err
 	}
+	st, err := config.LoadState()
+	if err != nil {
+		return err
+	}
 	resp, err := ipc.PostSystem(ipc.SystemRequest{On: on, User: config.CurrentUser()})
 	if err != nil {
 		return err
@@ -47,7 +54,6 @@ func runSystem(args []string) error {
 	if resp.Err != "" {
 		return fmt.Errorf(locale.T("err.daemon"), resp.Err)
 	}
-	st, _ := config.LoadState()
 	st.SystemProxy = on
 	if err := st.Save(); err != nil {
 		return err
@@ -65,6 +71,10 @@ func runTun(args []string) error {
 	if err != nil {
 		return err
 	}
+	st, err := config.LoadState()
+	if err != nil {
+		return err
+	}
 	resp, err := ipc.PostTun(ipc.TunRequest{On: on})
 	if err != nil {
 		return err
@@ -72,7 +82,6 @@ func runTun(args []string) error {
 	if resp.Err != "" {
 		return fmt.Errorf(locale.T("err.daemon"), resp.Err)
 	}
-	st, _ := config.LoadState()
 	st.TUN = on
 	if err := st.Save(); err != nil {
 		return err

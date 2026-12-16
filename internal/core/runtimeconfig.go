@@ -42,7 +42,7 @@ rules:
 // writes a runtime config into workDir, the daemon-owned kernel home. The
 // user's own config stays where the user put it; the generated copy, which the
 // privileged kernel reads, never sits in a user-writable directory.
-func BuildRuntimeConfig(srcPath, mode string, tunOn bool, workDir string) (runtimePath, proxyAddr string, err error) {
+func BuildRuntimeConfig(srcPath, mode string, tunOn bool, workDir string, guarded bool) (runtimePath, proxyAddr string, err error) {
 	data, err := os.ReadFile(srcPath)
 	if err != nil {
 		return "", "", err
@@ -89,7 +89,12 @@ func BuildRuntimeConfig(srcPath, mode string, tunOn bool, workDir string) (runti
 		}
 		userGroups = append(userGroups, item)
 	}
-	doc["proxy-groups"] = append(userGroups, map[string]any{"name": NodeGroupName, "type": "select", "include-all": true})
+	selector := map[string]any{"name": NodeGroupName, "type": "select", "include-all": true}
+	if guarded {
+		// A missing saved node or empty region must not select an unrelated exit.
+		selector["proxies"] = []any{"REJECT"}
+	}
+	doc["proxy-groups"] = append(userGroups, selector)
 	profile, _ := doc["profile"].(map[string]any)
 	if profile == nil {
 		profile = map[string]any{}
