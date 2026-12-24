@@ -12,7 +12,7 @@ import (
 )
 
 // Version is set via -ldflags at build time.
-var Version = "0.2.0"
+var Version = "0.2.1"
 
 // ErrSilent signals that a user-facing error was already printed.
 var ErrSilent = errors.New("silent exit")
