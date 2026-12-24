@@ -3,6 +3,7 @@
 package systemproxy
 
 import (
+	"fmt"
 	"os/exec"
 	"strings"
 
@@ -16,6 +17,9 @@ func Enable(_ config.UserInfo, addr string) error {
 		return err
 	}
 	for _, svc := range services() {
+		if err := excludeSimpleHostnames(svc); err != nil {
+			return err
+		}
 		for _, mode := range []string{"web", "secureweb", "socksfirewall"} {
 			if _, err := command("networksetup", "-set"+mode+"proxy", svc, host, port); err != nil {
 				return err
@@ -24,6 +28,26 @@ func Enable(_ config.UserInfo, addr string) error {
 				return err
 			}
 		}
+	}
+	return nil
+}
+
+func excludeSimpleHostnames(svc string) error {
+	cmd := exec.Command("scutil", "--net")
+	cmd.Env = append(cmd.Environ(), "ENABLE_EXPERIMENTAL_SCUTIL_COMMANDS=1")
+	cmd.Stdin = strings.NewReader(fmt.Sprintf(`select service %q
+select protocol Proxies
+set protocol ExcludeSimpleHostnames enable
+commit
+apply
+`, svc))
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("scutil %q: %w: %s", svc, err, out)
+	}
+	// scutil prints command errors after the selection even when it exits with 0.
+	if !strings.HasSuffix(strings.TrimSpace(string(out)), `protocol "Proxies" selected`) {
+		return fmt.Errorf("scutil %q: %s", svc, out)
 	}
 	return nil
 }

@@ -97,7 +97,7 @@ func gnomeSet(u config.UserInfo, mode, host, port string) error {
 			[]string{"gsettings", "set", "org.gnome.system.proxy.https", "port", port},
 			[]string{"gsettings", "set", "org.gnome.system.proxy.socks", "host", host},
 			[]string{"gsettings", "set", "org.gnome.system.proxy.socks", "port", port},
-			[]string{"gsettings", "set", "org.gnome.system.proxy", "ignore-hosts", "['localhost','127.0.0.0/8','::1']"},
+			[]string{"gsettings", "set", "org.gnome.system.proxy", "ignore-hosts", "['localhost','127.0.0.0/8','::1','<local>']"},
 		)
 	}
 	for _, s := range steps {
@@ -125,7 +125,7 @@ func kdeSet(u config.UserInfo, on bool, host, port string) error {
 			[]string{bin, "--file", "kioslaverc", "--group", "Proxy Settings", "--key", "httpProxy", "http://" + host + ":" + port},
 			[]string{bin, "--file", "kioslaverc", "--group", "Proxy Settings", "--key", "httpsProxy", "http://" + host + ":" + port},
 			[]string{bin, "--file", "kioslaverc", "--group", "Proxy Settings", "--key", "socksProxy", "socks://" + host + ":" + port},
-			[]string{bin, "--file", "kioslaverc", "--group", "Proxy Settings", "--key", "NoProxyFor", "localhost,127.0.0.1,::1"},
+			[]string{bin, "--file", "kioslaverc", "--group", "Proxy Settings", "--key", "NoProxyFor", "localhost,127.0.0.1,::1,<local>"},
 		)
 	}
 	for _, s := range steps {
